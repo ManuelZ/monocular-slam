@@ -208,6 +208,9 @@ class Map:
         # Enable rotation around clicked point
         self.widget.set_on_mouse(self._on_mouse)
 
+        # Block keyboard camera moves (Fly mode's WASD) while the follow camera drives the view
+        self.widget.set_on_key(self._on_widget_key)
+
         # Spacebar toggles pause/resume
         self.window.set_on_key(self._on_key)
 
@@ -446,6 +449,10 @@ class Map:
 
     def _on_mouse(self, event):
         """On left-button down, pick the 3D point under the cursor and set it as the center of rotation."""
+        # The follow camera drives the view; mouse moves would only be overridden on the next frame
+        if self._follow_camera:
+            return gui.Widget.EventCallbackResult.CONSUMED
+
         if event.type == gui.MouseEvent.Type.BUTTON_DOWN and event.is_button_down(
             gui.MouseButton.LEFT
         ):
@@ -486,6 +493,12 @@ class Map:
                 print("RESUMED")
             return True
         return False
+
+    def _on_widget_key(self, event):
+        """Swallow keyboard camera moves while the follow camera drives the view."""
+        if self._follow_camera:
+            return gui.Widget.EventCallbackResult.CONSUMED
+        return gui.Widget.EventCallbackResult.IGNORED
 
     def wait_if_paused(self):
         """Block the calling thread until the pipeline is unpaused."""

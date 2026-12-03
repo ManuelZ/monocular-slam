@@ -67,10 +67,23 @@ if __name__ == "__main__":
     P_cam_2 = odom.calib.P_rect_20
     P_cam_3 = odom.calib.P_rect_30
 
-    # Extract the intrinsic (K) and extrinsic (R + t) matrices
-    # Note how these cameras are positioned w.r.t cam0 (gray)
-    K2, R2, t2, _, _, _, _ = cv2.decomposeProjectionMatrix(P_cam_2)
-    K3, R3, t3, _, _, _, _ = cv2.decomposeProjectionMatrix(P_cam_3)
+    # Extract from the projection matrix:
+    # - the intrinsic matrix K 
+    # - the homogeneous camera rotation matrix, R_C_W, expressed in camera coordinates
+    # - the homogeneous camera center vector, C_W, expressed in world coordinates
+    #
+    # These components do NOT form the extrinsic matrix, almost, but not completely.
+    #
+    # The Extrinsic matrix, allows to transform points in world coordinates to camera coordinates: 
+    # - R_C_W
+    # - t_C_W
+    # Notice how t is different than C_W
 
-    print(f"Camera2 R:\n{R2}")
-    print(f"Camera2 t:\n{t2 / t2[3]}")
+    # t = -R @ C_W (euclidean)
+
+    # Note how these cameras are positioned w.r.t cam0 (gray)
+    K2, R2_c, C2, _, _, _, _ = cv2.decomposeProjectionMatrix(P_cam_2)
+    K3, R3_c, C3, _, _, _, _ = cv2.decomposeProjectionMatrix(P_cam_3)
+
+    print(f"Camera2 R:\n{R2_c}")
+    print(f"Camera2 C:\n{C2 / C2[3]}")

@@ -44,7 +44,6 @@ from spatialmath.base.transforms3d import ishom, isR, trnorm
 from vo import config
 from vo.kitti import KittiDataset
 from vo.utils import (
-    check_rotation_mat,
     homogeneous_to_euclidean,
     pil_to_np,
     pixel2cam,

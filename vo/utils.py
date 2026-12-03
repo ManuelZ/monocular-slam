@@ -103,13 +103,6 @@ def homogeneous_to_euclidean(points: npt.NDArray):
     return euclidean_points
 
 
-def check_rotation_mat(R: np.ndarray, EPS=1e-7) -> bool:
-    """Check if matrix is a valid rotation matrix by verifying det(R) = 1."""
-    # TODO: anything else to check?
-    if abs(np.linalg.det(R) - 1.0) > EPS:
-        print("Rotation matrix is invalid")
-        return False
-    return True
 
 
 def ratio_test(matches, threshold=0.7, as_list=False):

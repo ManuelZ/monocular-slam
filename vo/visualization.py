@@ -15,6 +15,11 @@ import numpy.typing as npt
 CAM_FORWARD = np.array([0.0, 0.0, 1.0])
 CAM_UP = np.array([0.0, -1.0, 0.0])
 
+# A coordinate frame is drawn at the first pose and at every FRAME_EVERY-th pose after it
+FRAME_EVERY = 5
+FIRST_FRAME_SIZE = 2.0
+FRAME_SIZE = 0.75
+
 
 def follow_camera_look_at(pose: npt.NDArray, distance: float, height: float = 0.0):
     """
@@ -87,7 +92,6 @@ class Map:
         self.cam_poses = []
         self.points_3D = deque(maxlen=max_length)
         self.point_colors = deque(maxlen=max_length)
-        self.is_first_frame = True
         self.panel_position = panel_position
         self.window_size = window_size
 
@@ -313,43 +317,27 @@ class Map:
                     scene.remove_geometry("gt_trajectory")
                 scene.add_geometry("gt_trajectory", gt_line_set, self.mat_line)
 
-        if (self.gt_poses is not None) and len(self.trajectory_points) <= len(
-            self.gt_poses
+        frame_size = self._frame_size(len(self.trajectory_points))
+
+        if (
+            (self.gt_poses is not None)
+            and len(self.trajectory_points) <= len(self.gt_poses)
+            and frame_size
         ):
             # Add coordinate frame at ground truth pose (yellow to distinguish from estimated)
             gt_idx = len(self.trajectory_points) - 1
-            gt_pose = self.gt_poses[gt_idx]
-            if len(self.trajectory_points) == 1:
-                gt_frame = self.create_frame(gt_pose, size=2.0)
-                gt_frame.paint_uniform_color([1.0, 1.0, 0.0])  # yellow
-                gt_frame.compute_vertex_normals()
-                scene.add_geometry(
-                    f"gt_frame_{self.gt_frame_count}", gt_frame, self.mat_mesh
-                )
-                self.gt_frame_count += 1
-            elif len(self.trajectory_points) % 5 == 0:
-                gt_frame = self.create_frame(gt_pose)
-                gt_frame.paint_uniform_color([1.0, 1.0, 0.0])
-                gt_frame.compute_vertex_normals()
-                scene.add_geometry(
-                    f"gt_frame_{self.gt_frame_count}", gt_frame, self.mat_mesh
-                )
-                self.gt_frame_count += 1
+            self._add_pose_frame(
+                self.gt_poses[gt_idx],
+                f"gt_frame_{self.gt_frame_count}",
+                frame_size,
+                color=[1.0, 1.0, 0.0],  # yellow
+            )
+            self.gt_frame_count += 1
 
         # Add coordinate frame at camera pose
         # Skip adding frame at current pose in first-person mode (camera is inside it)
-        if not self._follow_camera:
-            if self.is_first_frame:
-                frame = self.create_frame(pose, size=2.0)
-                frame.compute_vertex_normals()
-                scene.add_geometry(f"frame_{self.frame_count}", frame, self.mat_mesh)
-                self.is_first_frame = False
-                self.frame_count += 1
-            elif len(self.trajectory_points) % 5 == 0:
-                frame = self.create_frame(pose)
-                frame.compute_vertex_normals()
-                scene.add_geometry(f"frame_{self.frame_count}", frame, self.mat_mesh)
-                self.frame_count += 1
+        if frame_size and not self._follow_camera:
+            self._add_estimated_frame(pose, frame_size)
 
         # First-person follow camera
         if self._follow_camera:
@@ -358,6 +346,28 @@ class Map:
             )
 
         self.window.post_redraw()
+
+    @staticmethod
+    def _frame_size(n_poses: int) -> float | None:
+        """Size of the coordinate frame to draw at the n-th pose (1-based), or None to draw none."""
+        if n_poses == 1:
+            return FIRST_FRAME_SIZE
+        if n_poses % FRAME_EVERY == 0:
+            return FRAME_SIZE
+        return None
+
+    def _add_pose_frame(self, pose, name, size, color=None):
+        """Add a coordinate frame at a pose to the scene, optionally painted one color."""
+        frame = self.create_frame(pose, size=size)
+        if color is not None:
+            frame.paint_uniform_color(color)
+        frame.compute_vertex_normals()
+        self.widget.scene.add_geometry(name, frame, self.mat_mesh)
+
+    def _add_estimated_frame(self, pose, size):
+        """Add a coordinate frame at an estimated pose, numbered in drawing order."""
+        self._add_pose_frame(pose, f"frame_{self.frame_count}", size)
+        self.frame_count += 1
 
     def _build_controls_panel(self, em, margin):
         """Build the controls panel with camera mode, scene toggles, and point size."""

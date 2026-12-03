@@ -39,6 +39,7 @@ class Map:
         gt_poses=None,
         max_length=100,
         window_size=(1280, 720),
+        follow_distance=3,
     ):
         """
         Args:
@@ -84,6 +85,12 @@ class Map:
 
         # Pause control: starts paused, spacebar toggles
         self._running = Event()
+
+        # First-person follow camera
+        self._follow_camera = False
+        self._follow_distance = follow_distance
+        self._follow_height = 0.0
+
     def create_viewer(self, callback):
         """
         Initialize the Open3D GUI viewer and launch processing in a background thread.
@@ -297,17 +304,29 @@ class Map:
                 self.gt_frame_count += 1
 
         # Add coordinate frame at camera pose
-        if self.is_first_frame:
-            frame = self.create_frame(pose, size=2.0)
-            frame.compute_vertex_normals()
-            scene.add_geometry(f"frame_{self.frame_count}", frame, self.mat_mesh)
-            self.is_first_frame = False
-            self.frame_count += 1
-        elif len(self.trajectory_points) % 5 == 0:
-            frame = self.create_frame(pose)
-            frame.compute_vertex_normals()
-            scene.add_geometry(f"frame_{self.frame_count}", frame, self.mat_mesh)
-            self.frame_count += 1
+        # Skip adding frame at current pose in first-person mode (camera is inside it)
+        if not self._follow_camera:
+            if self.is_first_frame:
+                frame = self.create_frame(pose, size=2.0)
+                frame.compute_vertex_normals()
+                scene.add_geometry(f"frame_{self.frame_count}", frame, self.mat_mesh)
+                self.is_first_frame = False
+                self.frame_count += 1
+            elif len(self.trajectory_points) % 5 == 0:
+                frame = self.create_frame(pose)
+                frame.compute_vertex_normals()
+                scene.add_geometry(f"frame_{self.frame_count}", frame, self.mat_mesh)
+                self.frame_count += 1
+
+        # First-person follow camera
+        if self._follow_camera:
+            R = pose[:3, :3]
+            pos = pose[:3, 3]
+            forward = R @ np.array([0, 0, 1])
+            up = R @ np.array([0, -1, 0])
+            eye = pos - forward * self._follow_distance + up * self._follow_height
+            center = pos + forward
+            self.widget.look_at(center, eye, up)
 
         self.window.post_redraw()
 
@@ -322,12 +341,18 @@ class Map:
         camera_modes = [
             ("Fly", gui.SceneWidget.Controls.FLY),
             ("Rotate Camera", gui.SceneWidget.Controls.ROTATE_CAMERA),
+            ("First Person", None),
         ]
         for label, _ in camera_modes:
             mode_combo.add_item(label)
 
         def on_camera_mode(text, index):
-            self.widget.set_view_controls(camera_modes[index][1])
+            _, controls = camera_modes[index]
+            if controls is None:
+                self._follow_camera = True
+            else:
+                self._follow_camera = False
+                self.widget.set_view_controls(controls)
 
         mode_combo.set_on_selection_changed(on_camera_mode)
         panel.add_child(mode_combo)

@@ -24,6 +24,15 @@ class KittiDataset:
         except StopIteration:
             return True, None, None
 
+    def get_projection_mats(self):
+        """ """
+        P_cam_0 = self.odom.calib.P_rect_00
+        P_cam_1 = self.odom.calib.P_rect_10
+        P_cam_2 = self.odom.calib.P_rect_20
+        P_cam_3 = self.odom.calib.P_rect_30
+
+        return P_cam_0, P_cam_1, P_cam_2, P_cam_3
+
     def get_intrinsics(self):
         """ """
 
@@ -38,8 +47,10 @@ class KittiDataset:
 
         K0 = self.odom.calib.K_cam0
         K1 = self.odom.calib.K_cam1
+        K2 = self.odom.calib.K_cam2
+        K3 = self.odom.calib.K_cam3
 
-        return K0, K1
+        return K0, K1, K2, K3
 
     def get_poses(self):
         """ """

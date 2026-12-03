@@ -631,16 +631,26 @@ class VisualOdometry:
 
     @staticmethod
     def _decompose_projection(P):
-        """Build a 4x4 extrinsic transformation from a 3x4 projection matrix.
+        """Decompose a 3x4 projection matrix into intrinsic and extrinsic parameters.
 
-        Decomposes P = K[R|t] and constructs the 4x4 rigid body transformation
-        that maps points from the reference camera frame to this camera's frame.
+        Decomposes P = K[R|t] into the camera intrinsic matrix K and a 4x4 extrinsic
+        transformation matrix T that represents the rigid body pose of the camera.
 
-        Note: cv2.decomposeProjectionMatrix returns the camera center C in
-        world (homogeneous) coordinates, not the extrinsic translation t.
-        The extrinsic translation is t = -R @ C.
+        Args:
+            P: A 3x4 projection matrix.
 
-        Refer to "Multiple View Geometry" Ch 6.2.4, by Richard Hartley.
+        Returns:
+            K: 3x3 camera intrinsic matrix.
+            T: 4x4 extrinsic transformation matrix mapping points from world coordinates
+               to camera coordinates.
+
+        Note: cv2.decomposeProjectionMatrix returns the camera center C in world
+        (homogeneous) coordinates. The extrinsic translation t is computed as t = -R @ C.
+
+        References: 
+        - "Multiple View Geometry in Computer Vision" by Hartley & Zisserman, Chapter 6.2.4
+        - "Foundations of Computer Vision" by Torralba and Isola, found at 
+        https://visionbook.mit.edu/imaging_geometry.html#camera-extrinsic-parameters
         """
         K, R, C_hom, _, _, _, _ = cv2.decomposeProjectionMatrix(P)
         C = (C_hom[:3] / C_hom[3]).flatten()

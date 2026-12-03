@@ -122,6 +122,7 @@ class Map:
 
         # Trajectory state
         self.trajectory_points = []
+        self.frame_indices: list[int] = []  # Actual KITTI frame indices (for GT alignment when frames are skipped)
         self.frame_count = 0
         self.gt_frame_count = 0
 
@@ -309,6 +310,8 @@ class Map:
             # Add current camera position to trajectory
             t = pose[:3, 3]
             self.trajectory_points.append(t)
+            if frame_idx is not None:
+                self.frame_indices.append(frame_idx)
 
             # Update trajectory line
             if len(self.trajectory_points) > 1:
@@ -322,11 +325,10 @@ class Map:
                 scene.add_geometry("trajectory", line_set, self.mat_line)
 
         with perf.time("gt_trajectory_update"):
-            # Update ground truth trajectory
-            if (self.gt_poses is not None) and len(self.trajectory_points) <= len(
-                self.gt_poses
-            ):
-                gt_points = [p[:3, 3] for p in self.gt_poses[: len(self.trajectory_points)]]
+            # Use actual KITTI frame indices so that when frames are
+            # skipped, GT poses stay aligned with the estimated trajectory.
+            if (self.gt_poses is not None) and self.frame_indices:
+                gt_points = [self.gt_poses[i][:3, 3] for i in self.frame_indices if i < len(self.gt_poses)]
                 if len(gt_points) > 1:
                     gt_line_set = o3d.geometry.LineSet()
                     gt_lines = [[i, i + 1] for i in range(len(gt_points) - 1)]
@@ -342,20 +344,17 @@ class Map:
         frame_size = self._frame_size(len(self.trajectory_points))
 
         with perf.time("gt_frames_update"):
-            if (
-                (self.gt_poses is not None)
-                and len(self.trajectory_points) <= len(self.gt_poses)
-                and frame_size
-            ):
+            if (self.gt_poses is not None) and self.frame_indices and frame_size:
                 # Add coordinate frame at ground truth pose (yellow to distinguish from estimated)
-                gt_idx = len(self.trajectory_points) - 1
-                self._add_pose_frame(
-                    self.gt_poses[gt_idx],
-                    f"gt_frame_{self.gt_frame_count}",
-                    frame_size,
-                    color=[1.0, 1.0, 0.0],  # yellow
-                )
-                self.gt_frame_count += 1
+                gt_idx = self.frame_indices[-1]
+                if gt_idx < len(self.gt_poses):
+                    self._add_pose_frame(
+                        self.gt_poses[gt_idx],
+                        f"gt_frame_{self.gt_frame_count}",
+                        frame_size,
+                        color=[1.0, 1.0, 0.0],  # yellow
+                    )
+                    self.gt_frame_count += 1
 
         with perf.time("est_frames_update"):
             # Add coordinate frame at camera pose.

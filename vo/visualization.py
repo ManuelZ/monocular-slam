@@ -11,6 +11,10 @@ import open3d.visualization.gui as gui
 import open3d.visualization.rendering as rendering
 import numpy.typing as npt
 
+# Local imports
+from vo import config
+from vo.performance import PerformanceMonitor
+
 # KITTI camera convention: Z points forward, Y points down (so "up" is -Y)
 CAM_FORWARD = np.array([0.0, 0.0, 1.0])
 CAM_UP = np.array([0.0, -1.0, 0.0])
@@ -133,6 +137,9 @@ class Map:
         # (pose, size) of estimated-pose frames held back while following, drawn on leaving the mode
         self._pending_frames: list[tuple[npt.NDArray, float]] = []
 
+        # Performance monitoring
+        self.perf = PerformanceMonitor(report_interval=50, enabled=config.PROFILE)
+
     def create_viewer(self, callback):
         """
         Initialize the Open3D GUI viewer and launch processing in a background thread.
@@ -228,7 +235,7 @@ class Map:
         thread.start()
         self.app.run()  # does not return until the window is closed
 
-    def display(self):
+    def display(self, frame_idx: int | None = None):
         """
         Send the latest pose and accumulated points to the viewer.
 
@@ -255,107 +262,121 @@ class Map:
         # https://github.com/isl-org/Open3D/issues/2300#issuecomment-689196594
         # https://github.com/isl-org/Open3D/blob/f38360cf/examples/python/visualization/video.py#L112
         self.app.post_to_main_thread(
-            self.window, lambda: self._update_scene(pose, pts, colors)
+            self.window, lambda: self._update_scene(pose, pts, colors, frame_idx)
         )
 
-    def _update_scene(self, pose: npt.NDArray, pts: npt.NDArray, colors: npt.NDArray):
+    def _update_scene(self, pose: npt.NDArray, pts: npt.NDArray, colors: npt.NDArray, frame_idx: int | None = None):
         """
         Update the 3D scene with new point cloud, trajectory, and camera frame. Runs on the main thread.
         """
-
+        perf = self.perf
         scene = self.widget.scene
 
         # Update point cloud
         if pts.size > 0:
-            # pts is 3xN float64 (pre-packed in display()); transpose to Nx3.
-            # np.ascontiguousarray ensures the C-contiguous layout that
-            # Vector3dVector needs for its fast bulk-copy path.
-            pts_3d = np.ascontiguousarray(pts.T)
-            colors_3d = np.ascontiguousarray(colors.T)
+            with perf.time("pointcloud_prepare"):
+                # pts is 3xN float64 (pre-packed in display()); transpose to Nx3.
+                # np.ascontiguousarray ensures the C-contiguous layout that
+                # Vector3dVector needs for its fast bulk-copy path.
+                pts_3d = np.ascontiguousarray(pts.T)
+                colors_3d = np.ascontiguousarray(colors.T)
 
-            # Distance-based filtering: remove points too far from the current camera
-            cam_pos = pose[:3, 3]
-            dists = np.linalg.norm(pts_3d - cam_pos, axis=1)
-            median_dist = np.median(dists)
-            dist_mask = dists < median_dist * 5.0
-            pts_3d = np.ascontiguousarray(pts_3d[dist_mask])
-            if colors_3d.size > 0:
-                colors_3d = np.ascontiguousarray(colors_3d[dist_mask])
+                # Distance-based filtering: remove points too far from the current camera
+                cam_pos = pose[:3, 3]
+                dists = np.linalg.norm(pts_3d - cam_pos, axis=1)
+                median_dist = np.median(dists)
+                dist_mask = dists < median_dist * 5.0
+                pts_3d = np.ascontiguousarray(pts_3d[dist_mask])
+                if colors_3d.size > 0:
+                    colors_3d = np.ascontiguousarray(colors_3d[dist_mask])
 
             if len(pts_3d) > 0:
-                pcd = o3d.geometry.PointCloud()
-                pcd.points = o3d.utility.Vector3dVector(pts_3d)
-                if colors_3d.size > 0 and len(colors_3d) == len(pts_3d):
-                    pcd.colors = o3d.utility.Vector3dVector(colors_3d)
+                with perf.time("pointcloud_create"):
+                    pcd = o3d.geometry.PointCloud()
+                    pcd.points = o3d.utility.Vector3dVector(pts_3d)
+                    if colors_3d.size > 0 and len(colors_3d) == len(pts_3d):
+                        pcd.colors = o3d.utility.Vector3dVector(colors_3d)
 
-                pcd = pcd.voxel_down_sample(voxel_size=0.5)
-                if scene.has_geometry("map_points"):
-                    scene.remove_geometry("map_points")
-                scene.add_geometry("map_points", pcd, self.mat_point)
+                with perf.time("pointcloud_voxel_downsample"):
+                    pcd = pcd.voxel_down_sample(voxel_size=0.5)
 
-        # Add current camera position to trajectory
-        t = pose[:3, 3]
-        self.trajectory_points.append(t)
+                with perf.time("pointcloud_scene_update"):
+                    if scene.has_geometry("map_points"):
+                        scene.remove_geometry("map_points")
+                    scene.add_geometry("map_points", pcd, self.mat_point)
 
-        # Update trajectory line
-        if len(self.trajectory_points) > 1:
-            line_set = o3d.geometry.LineSet()
-            lines = [[i, i + 1] for i in range(len(self.trajectory_points) - 1)]
-            line_set.points = o3d.utility.Vector3dVector(self.trajectory_points)
-            line_set.lines = o3d.utility.Vector2iVector(lines)
-            line_set.colors = o3d.utility.Vector3dVector([[0, 0, 1]] * len(lines))
-            if scene.has_geometry("trajectory"):
-                scene.remove_geometry("trajectory")
-            scene.add_geometry("trajectory", line_set, self.mat_line)
+        with perf.time("trajectory_update"):
+            # Add current camera position to trajectory
+            t = pose[:3, 3]
+            self.trajectory_points.append(t)
 
-        # Update ground truth trajectory
-        if (self.gt_poses is not None) and len(self.trajectory_points) <= len(
-            self.gt_poses
-        ):
-            gt_points = [p[:3, 3] for p in self.gt_poses[: len(self.trajectory_points)]]
-            if len(gt_points) > 1:
-                gt_line_set = o3d.geometry.LineSet()
-                gt_lines = [[i, i + 1] for i in range(len(gt_points) - 1)]
-                gt_line_set.points = o3d.utility.Vector3dVector(gt_points)
-                gt_line_set.lines = o3d.utility.Vector2iVector(gt_lines)
-                gt_line_set.colors = o3d.utility.Vector3dVector(
-                    [[0, 1, 0]] * len(gt_lines)  # RGB: green
-                )
-                if scene.has_geometry("gt_trajectory"):
-                    scene.remove_geometry("gt_trajectory")
-                scene.add_geometry("gt_trajectory", gt_line_set, self.mat_line)
+            # Update trajectory line
+            if len(self.trajectory_points) > 1:
+                line_set = o3d.geometry.LineSet()
+                lines = [[i, i + 1] for i in range(len(self.trajectory_points) - 1)]
+                line_set.points = o3d.utility.Vector3dVector(self.trajectory_points)
+                line_set.lines = o3d.utility.Vector2iVector(lines)
+                line_set.colors = o3d.utility.Vector3dVector([[0, 0, 1]] * len(lines))
+                if scene.has_geometry("trajectory"):
+                    scene.remove_geometry("trajectory")
+                scene.add_geometry("trajectory", line_set, self.mat_line)
+
+        with perf.time("gt_trajectory_update"):
+            # Update ground truth trajectory
+            if (self.gt_poses is not None) and len(self.trajectory_points) <= len(
+                self.gt_poses
+            ):
+                gt_points = [p[:3, 3] for p in self.gt_poses[: len(self.trajectory_points)]]
+                if len(gt_points) > 1:
+                    gt_line_set = o3d.geometry.LineSet()
+                    gt_lines = [[i, i + 1] for i in range(len(gt_points) - 1)]
+                    gt_line_set.points = o3d.utility.Vector3dVector(gt_points)
+                    gt_line_set.lines = o3d.utility.Vector2iVector(gt_lines)
+                    gt_line_set.colors = o3d.utility.Vector3dVector(
+                        [[0, 1, 0]] * len(gt_lines)  # RGB: green
+                    )
+                    if scene.has_geometry("gt_trajectory"):
+                        scene.remove_geometry("gt_trajectory")
+                    scene.add_geometry("gt_trajectory", gt_line_set, self.mat_line)
 
         frame_size = self._frame_size(len(self.trajectory_points))
 
-        if (
-            (self.gt_poses is not None)
-            and len(self.trajectory_points) <= len(self.gt_poses)
-            and frame_size
-        ):
-            # Add coordinate frame at ground truth pose (yellow to distinguish from estimated)
-            gt_idx = len(self.trajectory_points) - 1
-            self._add_pose_frame(
-                self.gt_poses[gt_idx],
-                f"gt_frame_{self.gt_frame_count}",
-                frame_size,
-                color=[1.0, 1.0, 0.0],  # yellow
-            )
-            self.gt_frame_count += 1
+        with perf.time("gt_frames_update"):
+            if (
+                (self.gt_poses is not None)
+                and len(self.trajectory_points) <= len(self.gt_poses)
+                and frame_size
+            ):
+                # Add coordinate frame at ground truth pose (yellow to distinguish from estimated)
+                gt_idx = len(self.trajectory_points) - 1
+                self._add_pose_frame(
+                    self.gt_poses[gt_idx],
+                    f"gt_frame_{self.gt_frame_count}",
+                    frame_size,
+                    color=[1.0, 1.0, 0.0],  # yellow
+                )
+                self.gt_frame_count += 1
 
-        # Add coordinate frame at camera pose.
-        # In first-person mode the view would sit inside the frame at the current pose,
-        # so hold it back and draw it when the user leaves the mode.
-        if frame_size:
-            if self._follow_camera:
-                self._pending_frames.append((pose, frame_size))
-            else:
-                self._add_estimated_frame(pose, frame_size)
+        with perf.time("est_frames_update"):
+            # Add coordinate frame at camera pose.
+            # In first-person mode the view would sit inside the frame at the current pose,
+            # so hold it back and draw it when the user leaves the mode.
+            if frame_size:
+                if self._follow_camera:
+                    self._pending_frames.append((pose, frame_size))
+                else:
+                    self._add_estimated_frame(pose, frame_size)
 
         # First-person follow camera
         if self._follow_camera:
             self.widget.look_at(
                 *follow_camera_look_at(pose, self._follow_distance, self._follow_height)
             )
+
+        # ── Report & redraw ──────────────────────────────────────────
+        perf.set_extra("trajectory_pts", self.trajectory_points)
+        perf.set_extra("scene_geometries", self.frame_count + self.gt_frame_count + 3)
+        perf.report()
 
         self.window.post_redraw()
 

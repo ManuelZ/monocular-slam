@@ -2,6 +2,7 @@ import os
 
 W_TARGET = 640
 DEBUG = False
+PROFILE = False  # time pipeline stages and print periodic performance reports
 BASE_PATH = os.environ.get("KITTI_DATASET", "dataset")  # path to the KITTI odometry dataset/ folder
 MATCH_METHOD="brute_force"  # flann_ratio_test, brute_force_ratio_test, brute_force
 

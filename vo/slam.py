@@ -28,6 +28,7 @@ tracking. VisualOdometry drives the pipeline and maintains the global trajectory
 """
 
 # Standard Library imports
+import time
 from collections.abc import Sequence
 from typing import Literal, TypedDict, cast
 
@@ -43,6 +44,7 @@ from spatialmath.base.transforms3d import ishom, isR, trnorm
 # Local imports
 from vo import config
 from vo.kitti import KittiDataset
+from vo.performance import FRAME_TOTAL, PerformanceMonitor
 from vo.utils import (
     homogeneous_to_euclidean,
     pil_to_np,
@@ -625,7 +627,7 @@ class VisualOdometry:
         self.K2, self.T_C2_C0 = self._decompose_projection(P2)
 
         # Performance monitoring for the processing loop
-        # self.perf = PerformanceMonitor(report_interval=50)
+        self.perf = PerformanceMonitor(report_interval=50, enabled=config.PROFILE)
 
     @staticmethod
     def _decompose_projection(P):
@@ -837,37 +839,37 @@ class VisualOdometry:
             print("Warning: no inliers for triangulation")
             return
 
-        # with self.perf.time("triangulate_and_filter"):
-        inv_prev_pose = np.linalg.inv(prev_pose)
-        inv_curr_pose = np.linalg.inv(curr_pose)
+        with self.perf.time("triangulate_and_filter"):
+            inv_prev_pose = np.linalg.inv(prev_pose)
+            inv_curr_pose = np.linalg.inv(curr_pose)
 
-        P_prev = self._projection_matrix(inv_prev_pose)
-        P_curr = self._projection_matrix(inv_curr_pose)
+            P_prev = self._projection_matrix(inv_prev_pose)
+            P_curr = self._projection_matrix(inv_curr_pose)
 
-        # 4xN array of reconstructed points in homogeneous coordinates (world frame)
-        hom_points = cv2.triangulatePoints(
-            P_prev, P_curr, prev_inlier_pts.T, curr_inlier_pts.T
-        )
-
-        eucl_points = homogeneous_to_euclidean(hom_points)
-
-        in_front = self._chirality_mask(hom_points, inv_prev_pose, inv_curr_pose)
-        good_parallax = self._parallax_mask(
-            eucl_points, prev_pose, curr_pose, self.min_parallax_deg
-        )
-
-        # Combined mask: points in front of both cameras and with enough parallax
-        mask = in_front & good_parallax
-        good_eucl_points = eucl_points[:, mask]  # 3xN
-        assert good_eucl_points.shape[0] == 3
-
-        if good_eucl_points.shape[1] > self.processor.min_inliers:
-            point_colors = self._sample_colors(
-                good_eucl_points, inv_curr_pose, color_frame
+            # 4xN array of reconstructed points in homogeneous coordinates (world frame)
+            hom_points = cv2.triangulatePoints(
+                P_prev, P_curr, prev_inlier_pts.T, curr_inlier_pts.T
             )
 
-            self.map.point_colors.append(point_colors)
-            self.map.points_3D.append(good_eucl_points)
+            eucl_points = homogeneous_to_euclidean(hom_points)
+
+            in_front = self._chirality_mask(hom_points, inv_prev_pose, inv_curr_pose)
+            good_parallax = self._parallax_mask(
+                eucl_points, prev_pose, curr_pose, self.min_parallax_deg
+            )
+
+            # Combined mask: points in front of both cameras and with enough parallax
+            mask = in_front & good_parallax
+            good_eucl_points = eucl_points[:, mask]  # 3xN
+            assert good_eucl_points.shape[0] == 3
+
+            if good_eucl_points.shape[1] > self.processor.min_inliers:
+                point_colors = self._sample_colors(
+                    good_eucl_points, inv_curr_pose, color_frame
+                )
+
+                self.map.point_colors.append(point_colors)
+                self.map.points_3D.append(good_eucl_points)
 
     def main(self):
         """
@@ -884,6 +886,9 @@ class VisualOdometry:
 
         self.map.create_viewer(callback=self._processing_loop)
 
+        self.perf.final_report(label="Processing Loop")
+        self.map.perf.final_report(label="Visualizer")
+
     def _processing_loop(self):
         """Main SLAM loop: reads frames, estimates pose, triangulates points, and updates the map."""
 
@@ -894,6 +899,7 @@ class VisualOdometry:
 
         while self.cap.isOpened():
             self.map.wait_if_paused()
+            frame_start = time.perf_counter()
             frame_ok, frame, frame_rgb = self.cap.read()
 
             if frame is None or frame_rgb is None:
@@ -911,11 +917,14 @@ class VisualOdometry:
                 print(f"Skipping blurry frame: {blur_val:.2f} VoL")
                 continue
 
-            preprocessed_frame = self.processor.preprocess_frame(frame)
-            color_frame = pil_to_np(frame_rgb)
-            if self.processor.target_width is not None:
-                color_frame = self.processor.resize_frame(color_frame)
-            kps, des = self.processor.detect_and_compute(preprocessed_frame)
+            with self.perf.time("preprocess"):
+                preprocessed_frame = self.processor.preprocess_frame(frame)
+                color_frame = pil_to_np(frame_rgb)
+                if self.processor.target_width is not None:
+                    color_frame = self.processor.resize_frame(color_frame)
+
+            with self.perf.time("detect_and_compute"):
+                kps, des = self.processor.detect_and_compute(preprocessed_frame)
 
             if self.processor.prev["frame"] is None:
                 self.processor.prev = {
@@ -927,9 +936,10 @@ class VisualOdometry:
 
                 continue
 
-            prev_matched_pts, curr_matched_pts = self.processor.get_matched_points(
-                kps, des, method=config.MATCH_METHOD
-            )
+            with self.perf.time("feature_matching"):
+                prev_matched_pts, curr_matched_pts = self.processor.get_matched_points(
+                    kps, des, method=config.MATCH_METHOD
+                )
 
             # Essential matrix estimation requires at least 5 points (5-point algorithm)
             if len(prev_matched_pts) < self.min_matches:
@@ -962,15 +972,23 @@ class VisualOdometry:
 
             self.map.cam_poses.append(curr_pose)
 
-            self.map.display(frame_idx=frame_idx)
-            composite = show_matches(
-                self.processor.prev["frame"],
-                preprocessed_frame,
-                prev_matched_pts,
-                curr_matched_pts,
-                self.processor.inliers,
-            )
-            self.map.update_images(composite, color_frame)
+            with self.perf.time("display"):
+                self.map.display(frame_idx=frame_idx)
+
+            with self.perf.time("show_matches"):
+                composite = show_matches(
+                    self.processor.prev["frame"],
+                    preprocessed_frame,
+                    prev_matched_pts,
+                    curr_matched_pts,
+                    self.processor.inliers,
+                )
+
+            with self.perf.time("update_images"):
+                self.map.update_images(composite, color_frame)
+
+            # Time of a fully processed frame (skipped frames `continue` before reaching here)
+            self.perf.record(FRAME_TOTAL, time.perf_counter() - frame_start)
 
             if config.DEBUG:
                 num_inliers = np.sum(self.processor.inliers, axis=0)[0]

@@ -41,9 +41,9 @@ from spatialmath import SE3
 from spatialmath.base.transforms3d import ishom, isR, trnorm
 
 # Local imports
-import config
-from kitti import KittiDataset
-from utils import (
+from vo import config
+from vo.kitti import KittiDataset
+from vo.utils import (
     check_rotation_mat,
     homogeneous_to_euclidean,
     pil_to_np,
@@ -52,7 +52,7 @@ from utils import (
     variance_of_laplacian,
     vec_to_skew_symmetric,
 )
-from visualization import Map
+from vo.visualization import Map
 
 
 class FrameData(TypedDict):
@@ -881,8 +881,6 @@ class VisualOdometry:
 
         The main thread must own the GUI event loop because OS windowing
         systems (Cocoa on macOS, Win32 on Windows) require it.
-
-        See visualization_architecture.md for a detailed explanation.
         """
 
         self.map.create_viewer(callback=self._processing_loop)

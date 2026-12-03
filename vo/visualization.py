@@ -130,6 +130,8 @@ class Map:
         self._follow_camera = False
         self._follow_distance = follow_distance
         self._follow_height = follow_height
+        # (pose, size) of estimated-pose frames held back while following, drawn on leaving the mode
+        self._pending_frames: list[tuple[npt.NDArray, float]] = []
 
     def create_viewer(self, callback):
         """
@@ -337,10 +339,14 @@ class Map:
             )
             self.gt_frame_count += 1
 
-        # Add coordinate frame at camera pose
-        # Skip adding frame at current pose in first-person mode (camera is inside it)
-        if frame_size and not self._follow_camera:
-            self._add_estimated_frame(pose, frame_size)
+        # Add coordinate frame at camera pose.
+        # In first-person mode the view would sit inside the frame at the current pose,
+        # so hold it back and draw it when the user leaves the mode.
+        if frame_size:
+            if self._follow_camera:
+                self._pending_frames.append((pose, frame_size))
+            else:
+                self._add_estimated_frame(pose, frame_size)
 
         # First-person follow camera
         if self._follow_camera:
@@ -372,6 +378,15 @@ class Map:
         self._add_pose_frame(pose, f"frame_{self.frame_count}", size)
         self.frame_count += 1
 
+    def _set_follow_camera(self, enabled: bool):
+        """Turn first-person mode on or off; on leaving it, draw the frames held back meanwhile."""
+        self._follow_camera = enabled
+        if not enabled and self._pending_frames:
+            for pose, size in self._pending_frames:
+                self._add_estimated_frame(pose, size)
+            self._pending_frames.clear()
+            self.window.post_redraw()
+
     def _build_controls_panel(self, em, margin):
         """Build the controls panel with camera mode, scene toggles, and point size."""
         panel = gui.Vert(0.5 * em, gui.Margins(margin))
@@ -391,9 +406,9 @@ class Map:
         def on_camera_mode(text, index):
             _, controls = camera_modes[index]
             if controls is self.FOLLOW_CAMERA:
-                self._follow_camera = True
+                self._set_follow_camera(True)
             else:
-                self._follow_camera = False
+                self._set_follow_camera(False)
                 self.widget.set_view_controls(controls)
 
         mode_combo.set_on_selection_changed(on_camera_mode)

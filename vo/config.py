@@ -10,6 +10,25 @@ RANSAC_THRESHOLD = 0.1
 RANSAC_PROB = 0.9999
 
 RANSAC_MAX_ITERS = 2000
-KITTY_SEQUENCE = "00"
+KITTI_SEQUENCE = "00"
 
 DETECTOR = "sift"  # rootsift, asift, sift
+DETECTOR_PARAMS = {
+    "nfeatures": 0,           # 0 = no limit
+    "contrastThreshold": 0.005,  # default: 0.04 (lower = more features)
+    "edgeThreshold": 10,      # default: 10
+}
+
+# Frame quality
+BLUR_THRESHOLD = 25  # Variance of Laplacian below this -> frame skipped
+
+# Matching & pose estimation
+MIN_MATCHES = 8       # Minimum descriptor matches for essential matrix estimation
+MIN_INLIERS = 10      # Minimum chirality inliers from recoverPose
+
+# Triangulation quality
+MIN_PARALLAX_DEG = 0.8  # Minimum parallax angle for triangulated points (degrees)
+
+# Essential matrix validation
+E_SVD_RTOL = 1e-3     # Relative tolerance for singular value equality check
+E_SVD_ATOL = 1e-6     # Absolute tolerance for third singular value (should be ~0)

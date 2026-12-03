@@ -11,6 +11,31 @@ import open3d.visualization.gui as gui
 import open3d.visualization.rendering as rendering
 import numpy.typing as npt
 
+# KITTI camera convention: Z points forward, Y points down (so "up" is -Y)
+CAM_FORWARD = np.array([0.0, 0.0, 1.0])
+CAM_UP = np.array([0.0, -1.0, 0.0])
+
+
+def follow_camera_look_at(pose: npt.NDArray, distance: float, height: float = 0.0):
+    """
+    Place a viewer camera behind a camera pose, looking where that camera looks.
+
+    Args:
+        pose: 4x4 camera-to-world pose of the camera to follow.
+        distance: How far behind the camera the viewer sits, along its viewing direction.
+        height: How far above the camera the viewer sits, along its up direction.
+
+    Returns:
+        (center, eye, up) as world-space 3-vectors, the arguments of SceneWidget.look_at.
+    """
+    R = pose[:3, :3]
+    camera_position = pose[:3, 3]
+    forward = R @ CAM_FORWARD
+    up = R @ CAM_UP
+    eye = camera_position - forward * distance + up * height
+    center = camera_position + forward
+    return center, eye, up
+
 
 class Map:
     """
@@ -175,7 +200,7 @@ class Map:
         self.widget.look_at(
             [0, 0, -1],  # center: look along -Z
             [0, -10, -10],  # eye: above and behind
-            [0, -1, 0],  # up: -Y (Y points down in KITTI)
+            CAM_UP,
         )
 
         # Launch processing in background thread, then app.run() blocks on GUI
@@ -320,13 +345,9 @@ class Map:
 
         # First-person follow camera
         if self._follow_camera:
-            R = pose[:3, :3]
-            pos = pose[:3, 3]
-            forward = R @ np.array([0, 0, 1])
-            up = R @ np.array([0, -1, 0])
-            eye = pos - forward * self._follow_distance + up * self._follow_height
-            center = pos + forward
-            self.widget.look_at(center, eye, up)
+            self.widget.look_at(
+                *follow_camera_look_at(pose, self._follow_distance, self._follow_height)
+            )
 
         self.window.post_redraw()
 

@@ -65,12 +65,20 @@ class Map:
         max_length=100,
         window_size=(1280, 720),
         follow_distance=3,
+        follow_height=0.0,
     ):
         """
         Args:
             panel_position: Where to place the image panel relative to the 3D viewer.
                 One of "top", "bottom", "left", "right". Defaults to "top".
+            gt_poses: Optional list of 4x4 ground-truth poses, drawn in green/yellow
+                next to the estimate.
+            max_length: How many of the latest point batches the point cloud keeps.
             window_size: (width, height) in pixels for the viewer window.
+            follow_distance: In "First Person" mode, how far behind the estimated
+                camera the view sits.
+            follow_height: In "First Person" mode, how far above the estimated
+                camera the view sits.
         """
         if panel_position not in self.PANEL_POSITIONS:
             raise ValueError(
@@ -114,7 +122,7 @@ class Map:
         # First-person follow camera
         self._follow_camera = False
         self._follow_distance = follow_distance
-        self._follow_height = 0.0
+        self._follow_height = follow_height
 
     def create_viewer(self, callback):
         """

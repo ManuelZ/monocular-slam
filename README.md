@@ -59,7 +59,7 @@ dataset/
 
 ### 2. Configure and run
 
-1. Set `BASE_PATH` (path to `dataset/`) and `KITTI_SEQUENCE` in `vo/config.py`
+1. Point the `KITTI_DATASET` environment variable at your `dataset/` folder (it defaults to `./dataset`), and set `KITTI_SEQUENCE` in `vo/config.py`
 2. Tune `DETECTOR`, `MATCH_METHOD`, and other parameters as needed
 3. Run from the repository root:
 

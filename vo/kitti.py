@@ -47,8 +47,10 @@ class KittiDataset:
 
 
 if __name__ == "__main__":
-    base_path = r"C:\Users\Manuel\Desktop\Documentos\1.PROJECTS\COMPUTER VISION\Monocular SLAM\kitti_data_sample"
-    odom = pykitti.odometry(base_path, "04")
+    # Run from the repository root with: python -m vo.kitti
+    from vo import config
+
+    odom = pykitti.odometry(config.BASE_PATH, "04")
 
     # Projection matrices of the two color cameras
     P_cam_2 = odom.calib.P_rect_20

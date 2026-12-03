@@ -68,13 +68,13 @@ if __name__ == "__main__":
     P_cam_3 = odom.calib.P_rect_30
 
     # Extract from the projection matrix:
-    # - the intrinsic matrix K 
+    # - the intrinsic matrix K
     # - the homogeneous camera rotation matrix, R_C_W, expressed in camera coordinates
     # - the homogeneous camera center vector, C_W, expressed in world coordinates
     #
     # These components do NOT form the extrinsic matrix, almost, but not completely.
     #
-    # The Extrinsic matrix, allows to transform points in world coordinates to camera coordinates: 
+    # The Extrinsic matrix, allows to transform points in world coordinates to camera coordinates:
     # - R_C_W
     # - t_C_W
     # Notice how t is different than C_W

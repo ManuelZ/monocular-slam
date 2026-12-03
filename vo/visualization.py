@@ -121,7 +121,9 @@ class Map:
 
         # Trajectory state
         self.trajectory_points = []
-        self.frame_indices: list[int] = []  # Actual KITTI frame indices (for GT alignment when frames are skipped)
+        self.frame_indices: list[
+            int
+        ] = []  # Actual KITTI frame indices (for GT alignment when frames are skipped)
         self.frame_count = 0
         self.gt_frame_count = 0
 
@@ -265,7 +267,13 @@ class Map:
             self.window, lambda: self._update_scene(pose, pts, colors, frame_idx)
         )
 
-    def _update_scene(self, pose: npt.NDArray, pts: npt.NDArray, colors: npt.NDArray, frame_idx: int | None = None):
+    def _update_scene(
+        self,
+        pose: npt.NDArray,
+        pts: npt.NDArray,
+        colors: npt.NDArray,
+        frame_idx: int | None = None,
+    ):
         """
         Update the 3D scene with new point cloud, trajectory, and camera frame. Runs on the main thread.
         """
@@ -327,7 +335,11 @@ class Map:
             # Use actual KITTI frame indices so that when frames are
             # skipped, GT poses stay aligned with the estimated trajectory.
             if (self.gt_poses is not None) and self.frame_indices:
-                gt_points = [self.gt_poses[i][:3, 3] for i in self.frame_indices if i < len(self.gt_poses)]
+                gt_points = [
+                    self.gt_poses[i][:3, 3]
+                    for i in self.frame_indices
+                    if i < len(self.gt_poses)
+                ]
                 if len(gt_points) > 1:
                     gt_line_set = o3d.geometry.LineSet()
                     gt_lines = [[i, i + 1] for i in range(len(gt_points) - 1)]

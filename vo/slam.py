@@ -647,9 +647,9 @@ class VisualOdometry:
         Note: cv2.decomposeProjectionMatrix returns the camera center C in world
         (homogeneous) coordinates. The extrinsic translation t is computed as t = -R @ C.
 
-        References: 
+        References:
         - "Multiple View Geometry in Computer Vision" by Hartley & Zisserman, Chapter 6.2.4
-        - "Foundations of Computer Vision" by Torralba and Isola, found at 
+        - "Foundations of Computer Vision" by Torralba and Isola, found at
         https://visionbook.mit.edu/imaging_geometry.html#camera-extrinsic-parameters
         """
         K, R, C_hom, _, _, _, _ = cv2.decomposeProjectionMatrix(P)

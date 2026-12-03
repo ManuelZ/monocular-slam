@@ -1,7 +1,7 @@
-import numpy as np
 import cv2
-import PIL
+import numpy as np
 import numpy.typing as npt
+import PIL
 from PIL.Image import Image
 
 
@@ -101,8 +101,6 @@ def homogeneous_to_euclidean(points: npt.NDArray):
     assert euclidean_points.shape[0] == 3
 
     return euclidean_points
-
-
 
 
 def ratio_test(matches, threshold=0.7, as_list=False):

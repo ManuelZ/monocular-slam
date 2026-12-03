@@ -63,6 +63,9 @@ class Map:
 
     PANEL_POSITIONS = ("top", "bottom", "left", "right")
 
+    # Camera-mode menu entry that is driven by the estimated pose instead of the mouse
+    FOLLOW_CAMERA = "first_person"
+
     def __init__(
         self,
         panel_position="top",
@@ -380,14 +383,14 @@ class Map:
         camera_modes = [
             ("Fly", gui.SceneWidget.Controls.FLY),
             ("Rotate Camera", gui.SceneWidget.Controls.ROTATE_CAMERA),
-            ("First Person", None),
+            ("First Person", self.FOLLOW_CAMERA),
         ]
         for label, _ in camera_modes:
             mode_combo.add_item(label)
 
         def on_camera_mode(text, index):
             _, controls = camera_modes[index]
-            if controls is None:
+            if controls is self.FOLLOW_CAMERA:
                 self._follow_camera = True
             else:
                 self._follow_camera = False
